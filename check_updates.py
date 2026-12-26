@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 FILES = ('Dockerfile', 'requirements.txt', 'channel5.py', 'renew.py',
-         'server.py', 'run.py', 'compose.yaml')
+         'server.py', 'compose.yaml')
 
 
 def command(args):

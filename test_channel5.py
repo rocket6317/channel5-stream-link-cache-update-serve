@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import channel5
-from server import Handler, ThreadingHTTPServer
+from server import Handler, ThreadingHTTPServer, playlist
 
 
 def licence(expiry):
@@ -50,19 +50,19 @@ class PlaybackTests(unittest.TestCase):
 
     def test_default_playlist_has_no_deployment_addresses(self):
         with patch.dict('os.environ', {}, clear=True):
-            self.assertIn('#EXTATTRFROMURL:http://localhost:1996/attributes.m3u', channel5.playlist())
+            self.assertIn('#EXTATTRFROMURL:http://localhost:1996/attributes.m3u', playlist())
 
     def test_configured_alias_and_empty_alias_fallback(self):
         with patch.dict('os.environ', {'CHANNEL5_PUBLIC_URL': 'https://example.com',
                                        'CHANNEL5_METADATA_URL': ''}):
-            self.assertIn('https://example.com/attributes.m3u', channel5.playlist())
+            self.assertIn('https://example.com/attributes.m3u', playlist())
         with patch.dict('os.environ', {'CHANNEL5_METADATA_URL': 'https://example.com/channel'}):
-            self.assertIn('#EXTATTRFROMURL:https://example.com/channel', channel5.playlist())
+            self.assertIn('#EXTATTRFROMURL:https://example.com/channel', playlist())
 
     def test_playlist_rejects_newline_in_config(self):
         with patch.dict('os.environ', {'CHANNEL5_METADATA_URL': 'https://example.com\n#EXTINF:injected'}):
             with self.assertRaises(ValueError):
-                channel5.playlist()
+                playlist()
 
     def test_api_refreshes_both_attributes_and_rejects_expired_state(self):
         data = channel5.save_state(licence(int(time.time()) + 3600), MANIFEST)
@@ -70,18 +70,22 @@ class PlaybackTests(unittest.TestCase):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            with urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}/playlist.m3u') as response:
-                playlist = response.read().decode()
-                self.assertIn('#EXTATTRFROMURL:', playlist)
-                self.assertNotIn('license_key=', playlist)
+            with patch('server.current_playback') as refresh:
+                with urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}/playlist.m3u') as response:
+                    text = response.read().decode()
+                    self.assertIn('#EXTATTRFROMURL:', text)
+                    self.assertNotIn('license_key=', text)
+                refresh.assert_not_called()
             url = f'http://127.0.0.1:{server.server_port}/attributes.m3u'
-            with urllib.request.urlopen(url) as response:
+            with patch('server.current_playback', return_value=data) as refresh, \
+                 urllib.request.urlopen(url) as response:
                 text = response.read().decode()
                 self.assertEqual(response.headers['Cache-Control'], 'no-store')
                 self.assertEqual(text.count('license_key='), 1)
                 self.assertIn(data['license_url'], text)
                 self.assertTrue(text.endswith(MANIFEST + '\n'))
-            with patch('channel5.time.time', return_value=data['expires_at'] + 1):
+                refresh.assert_called_once_with()
+            with patch('server.current_playback', side_effect=RuntimeError(data['license_url'])):
                 with self.assertRaises(urllib.error.HTTPError) as caught:
                     urllib.request.urlopen(url)
                 self.assertEqual(caught.exception.code, 503)

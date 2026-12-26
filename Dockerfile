@@ -17,7 +17,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir --upgrade -r requirements.txt
-COPY channel5.py renew.py server.py run.py ./
+COPY channel5.py renew.py server.py ./
 
 ENV CHANNEL5_CHROME=/usr/bin/chromium \
     CHANNEL5_STATE=/state/playback.json \
@@ -26,4 +26,4 @@ ENV CHANNEL5_CHROME=/usr/bin/chromium \
     PYTHONUNBUFFERED=1
 USER channel5
 EXPOSE 1996
-CMD ["python", "-u", "run.py"]
+CMD ["python", "-u", "server.py"]

@@ -1,6 +1,8 @@
+import tempfile
 import time
 import unittest
 import urllib.error
+from pathlib import Path
 from unittest.mock import patch
 
 import renew
@@ -36,3 +38,17 @@ class RenewalTests(unittest.TestCase):
             with self.subTest(field=field), patch.object(renew, 'resolve_manifest') as probe:
                 self.assertTrue(renew.renewal_needed(dict(self.state, **{field: value})))
                 probe.assert_not_called()
+
+    def test_current_playback_reuses_fresh_state_and_renews_stale_state(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(renew, 'STATE', Path(directory) / 'playback.json'), \
+             patch.object(renew, 'load_state', return_value=self.state), \
+             patch.object(renew, 'resolve_manifest', return_value='new-session'), \
+             patch.object(renew, 'capture', return_value=('fixture-licence', 'fixture-entry')) as capture, \
+             patch.object(renew, 'save_state', return_value={'manifest_url': 'new-session'}) as save:
+            self.assertEqual(renew.current_playback(), self.state)
+            capture.assert_not_called()
+            self.state['captured_at'] = time.time() - 21601
+            self.assertEqual(renew.current_playback(), {'manifest_url': 'new-session'})
+            capture.assert_called_once_with()
+            save.assert_called_once_with('fixture-licence', 'new-session')
